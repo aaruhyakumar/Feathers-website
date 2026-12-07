@@ -17,7 +17,7 @@ import { Flip } from "gsap/Flip";
 import { Draggable } from "gsap/Draggable";
 import { InertiaPlugin } from "gsap/InertiaPlugin";
 import { SplitText } from "gsap/SplitText";
-import { MOTION } from "@/config/site";
+import { BASE_PATH, MOTION } from "@/config/site";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(
@@ -330,7 +330,12 @@ export function MotionProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      if (href === window.location.pathname) {
+      const currentPath =
+        BASE_PATH && window.location.pathname.startsWith(BASE_PATH)
+          ? window.location.pathname.slice(BASE_PATH.length) || "/"
+          : window.location.pathname;
+
+      if (href === currentPath) {
         if (lenisRef.current) {
           lenisRef.current.scrollTo(0, { immediate: reducedMotion });
         }

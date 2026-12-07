@@ -4,7 +4,7 @@ import React, { useEffect, useRef } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { ArrowRight } from "lucide-react";
-import { MOTION } from "@/config/site";
+import { MOTION, assetUrl } from "@/config/site";
 import { useMotionContext } from "@/providers/MotionProvider";
 import { TransitionLink } from "@/components/TransitionLink";
 
@@ -176,7 +176,7 @@ export function BagsAndApparel() {
                 {/* Oversized Studio Product Stage + Floor Shadow */}
                 <div className="absolute inset-0 flex flex-col items-center justify-center px-8 pt-16 pb-28">
                   <img
-                    src={card.image}
+                    src={assetUrl(card.image)}
                     alt={card.imageAlt}
                     className="max-h-[82%] max-w-[88%] object-contain product-shadow-light group-hover:scale-[1.04]"
                     style={{

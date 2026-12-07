@@ -4,7 +4,7 @@ import React, { useEffect, useRef } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { ArrowRight } from "lucide-react";
-import { MOTION } from "@/config/site";
+import { MOTION, assetUrl } from "@/config/site";
 import { useMotionContext } from "@/providers/MotionProvider";
 import { TransitionLink } from "@/components/TransitionLink";
 
@@ -252,7 +252,7 @@ export function FindYourGear() {
                   ) : (
                     card.image && (
                       <img
-                        src={card.image}
+                        src={assetUrl(card.image)}
                         alt={card.imageAlt || card.title}
                         className={`max-h-full max-w-full object-contain product-shadow-light group-hover:scale-[1.05] ${
                           card.isFeatured ? "scale-[1.06]" : ""

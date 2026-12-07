@@ -1,3 +1,5 @@
+import { assetUrl } from "@/config/site";
+
 export type ProductCategory =
   | "racquets"
   | "shoes"
@@ -46,7 +48,7 @@ export interface Product {
   inStock: boolean;
 }
 
-export const PRODUCTS: Product[] = [
+const RAW_PRODUCTS: Product[] = [
   // RACQUETS (5 real photos from WhatsApp zip)
   {
     slug: "astrox-100-zz-kurenai",
@@ -994,6 +996,18 @@ export const PRODUCTS: Product[] = [
     inStock: true,
   },
 ];
+
+export const PRODUCTS: Product[] = RAW_PRODUCTS.map((product) => ({
+  ...product,
+  front: assetUrl(product.front),
+  back: assetUrl(product.back),
+  gallery: product.gallery.map((g) => assetUrl(g)),
+  colours: product.colours.map((c) => ({
+    ...c,
+    front: c.front ? assetUrl(c.front) : undefined,
+    back: c.back ? assetUrl(c.back) : undefined,
+  })),
+}));
 
 export function getProductBySlug(slug: string): Product | undefined {
   return PRODUCTS.find((p) => p.slug === slug);

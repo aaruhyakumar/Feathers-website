@@ -21,6 +21,7 @@ const nextConfig: NextConfig = {
       }),
   env: {
     NEXT_PUBLIC_BASE_PATH: repoBasePath,
+    ...(isGithubPages ? { NEXT_PUBLIC_ADMIN_API_MODE: "mock" } : {}),
   },
   turbopack: {
     rules: {

@@ -28,6 +28,9 @@ import { MOTION } from "@/config/site";
 import { Product, formatINR } from "@/data/products";
 import { useMotionContext } from "@/providers/MotionProvider";
 import { TransitionLink } from "@/components/TransitionLink";
+import { VantaBackdrop } from "@/components/VantaBackdrop";
+import { Magnet } from "@/components/reactbits/Magnet";
+import { DecryptedText } from "@/components/reactbits/DecryptedText";
 
 export interface RailFilterChip {
   label: string;
@@ -112,6 +115,10 @@ export function HangingRail({
     filterChips?.[0]?.value ?? "all"
   );
   const [focusedSlug, setFocusedSlug] = useState<string | null>(null);
+  const focusedSlugRef = useRef<string | null>(null);
+  useEffect(() => {
+    focusedSlugRef.current = focusedSlug;
+  }, [focusedSlug]);
   const [hoveredSlug, setHoveredSlug] = useState<string | null>(null);
   const [activeTheme, setActiveTheme] = useState<"light" | "dark">(baseTheme);
   const [flippedSlugs, setFlippedSlugs] = useState<Record<string, boolean>>({});
@@ -314,12 +321,13 @@ export function HangingRail({
     };
   }, [applyVelocitySway, getBounds, reducedMotion, settleSway]);
 
-  // Idle sway (+/- 1.2deg, 5s sine, phase offset per visible item)
+  // Idle sway (+/- 1.2deg, 5s sine, phase offset per visible item), paused when off-screen or lowPerf
   useEffect(() => {
+    const section = sectionRef.current;
     const track = trackRef.current;
     idleTweensRef.current.forEach((t) => t.kill());
     idleTweensRef.current = [];
-    if (!track || reducedMotion) return;
+    if (!section || !track || reducedMotion || lowPerf) return;
 
     const idleNodes = track.querySelectorAll<HTMLElement>("[data-sway-idle]");
     idleNodes.forEach((node, idx) => {
@@ -333,17 +341,31 @@ export function HangingRail({
           ease: "sine.inOut",
           repeat: -1,
           yoyo: true,
+          paused: true,
         }
       );
       tween.seek(phaseOffset);
       idleTweensRef.current.push(tween);
     });
 
+    const io = new IntersectionObserver(
+      (entries) => {
+        const visible = Boolean(entries[0]?.isIntersecting);
+        idleTweensRef.current.forEach((t) => {
+          if (visible && !focusedSlugRef.current) t.resume();
+          else t.pause();
+        });
+      },
+      { rootMargin: "150px 0px" }
+    );
+    io.observe(section);
+
     return () => {
+      io.disconnect();
       idleTweensRef.current.forEach((t) => t.kill());
       idleTweensRef.current = [];
     };
-  }, [activeFilter, reducedMotion]);
+  }, [activeFilter, lowPerf, reducedMotion]);
 
   useEffect(() => {
     refreshThemeTriggers();
@@ -545,6 +567,8 @@ export function HangingRail({
 
     setActiveTheme(targetTheme);
     setFocusedSlug(product.slug);
+    setFlippedSlugs((prev) => ({ ...prev, [product.slug]: false }));
+    animateCardFlip(product.slug, false);
 
     const firstInStock = product.sizes.find((s) => s.inStock) ?? product.sizes[0];
     setSelectedSize(firstInStock?.label ?? "Standard");
@@ -631,19 +655,25 @@ export function HangingRail({
     [applyVelocitySway, focusedSlug, getBounds, reducedMotion, settleSway]
   );
 
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (focusedSlug) return;
-    const horizontalDelta =
-      Math.abs(e.deltaX) > Math.abs(e.deltaY)
-        ? e.deltaX
-        : e.shiftKey
-        ? e.deltaY
-        : 0;
-    if (Math.abs(horizontalDelta) > 2) {
-      e.preventDefault();
-      nudgeTrack(-horizontalDelta * 1.15);
-    }
-  };
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const onNativeWheel = (e: WheelEvent) => {
+      if (focusedSlugRef.current) return;
+      const horizontalDelta =
+        Math.abs(e.deltaX) > Math.abs(e.deltaY)
+          ? e.deltaX
+          : e.shiftKey
+          ? e.deltaY
+          : 0;
+      if (Math.abs(horizontalDelta) > 2) {
+        e.preventDefault();
+        nudgeTrack(-horizontalDelta * 1.15);
+      }
+    };
+    viewport.addEventListener("wheel", onNativeWheel, { passive: false });
+    return () => viewport.removeEventListener("wheel", onNativeWheel);
+  }, [nudgeTrack]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     if (focusedSlug) return;
@@ -682,9 +712,9 @@ export function HangingRail({
     window.setTimeout(() => setAddedFeedback(false), 1800);
   };
 
-  // Dynamic giant backdrop word: active focused product name/series (video style) or category watermark
+  // Dynamic giant backdrop word: active focused series (never clips) or category watermark
   const activeBackdropText = focusedProduct
-    ? focusedProduct.name.split(" ").slice(0, 2).join(" ")
+    ? focusedProduct.series.toUpperCase()
     : watermarkWord;
 
   const activeSpotlightProduct = focusedProduct ?? hoveredProduct;
@@ -715,11 +745,18 @@ export function HangingRail({
         color: isDark ? "#ffffff" : "#000000",
       }}
     >
-      {/* Circular Clip-Path Background Flip Layer (900ms) */}
+      {/* Monochrome Vanta WebGL Backdrop (Fog on dark, Waves on light) */}
+      <VantaBackdrop
+        variant={baseTheme === "dark" ? "fog-dark" : "waves-light"}
+        opacity={baseTheme === "dark" ? 0.92 : 0.72}
+        className="z-0"
+      />
+
+      {/* Circular Clip-Path Background Flip Layer (900ms, eclipses base & Vanta) */}
       <div
         ref={bgFlipRef}
         aria-hidden="true"
-        className="absolute inset-0 pointer-events-none z-0"
+        className="absolute inset-0 pointer-events-none z-[1]"
         style={{ clipPath: "circle(0px at 50% 50%)" }}
       />
 
@@ -737,17 +774,19 @@ export function HangingRail({
         />
       )}
 
-      {/* Giant Outlined Backdrop Word (morphs to focused product title like video) */}
+      {/* Giant Outlined Backdrop Word (morphs to focused product series, centered in open stage) */}
       <div
         aria-hidden="true"
-        className="absolute inset-x-0 top-[30%] z-[2] flex items-center justify-center pointer-events-none overflow-hidden px-[4vw]"
+        className={`absolute left-0 top-[30%] z-[2] flex items-center justify-center pointer-events-none overflow-hidden px-[4vw] ${
+          focusedSlug ? "right-0 lg:right-[420px] xl:right-[480px]" : "right-0"
+        }`}
       >
         <span
           className="font-bold uppercase leading-[0.86] tracking-[-0.045em] text-center whitespace-nowrap"
           style={{
             fontFamily: "var(--font-inter-tight), Inter Tight, sans-serif",
             fontSize: focusedProduct
-              ? "clamp(72px, 13.5vw, 220px)"
+              ? "clamp(54px, 10.5vw, 175px)"
               : "clamp(108px, 19vw, 310px)",
             color: "transparent",
             WebkitTextStroke: isDark ? "1px #ffffff" : "1px #000000",
@@ -761,13 +800,13 @@ export function HangingRail({
       {/* Top Row: Eyebrow + Filter Chips */}
       <div className="relative z-30 site-container pt-10 lg:pt-12 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <span className="type-label">{eyebrow}</span>
+          <DecryptedText text={eyebrow} animateOn="view" className="type-label" />
           <span className="type-label hidden sm:inline">
             · {String(visibleProducts.length).padStart(2, "0")} OBJECTS
           </span>
         </div>
 
-        {filterChips && filterChips.length > 0 && (
+        {filterChips && filterChips.length > 0 && !focusedSlug && (
           <div
             role="group"
             aria-label={`Filter ${watermarkWord.toLowerCase()}`}
@@ -822,7 +861,6 @@ export function HangingRail({
       {/* Rail Stage anchored strictly at 21% section height so hangers never detach */}
       <div
         ref={viewportRef}
-        onWheel={handleWheel}
         data-cursor={focusedSlug ? undefined : "drag"}
         className="absolute left-0 right-0 top-[21%] bottom-[76px] z-20"
       >
@@ -1034,9 +1072,13 @@ export function HangingRail({
         </div>
       </div>
 
-      {/* Bottom Row: Instruction + Active Spotlight Readout + Arrow Nudge */}
+      {/* Bottom Row: Instruction + Active Spotlight Readout + Magnetic Arrow Nudge */}
       <div className="absolute inset-x-0 bottom-0 z-30 site-container pb-7 flex flex-wrap items-center justify-between gap-4">
-        <span className="type-label">{instructionLabel}</span>
+        <DecryptedText
+          text={instructionLabel}
+          animateOn="view"
+          className="type-label"
+        />
 
         {activeSpotlightProduct && !focusedSlug && (
           <span className="type-label hidden xl:inline px-4 py-1.5 rounded-full border border-current">
@@ -1046,34 +1088,38 @@ export function HangingRail({
         )}
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            aria-label="Scroll rail left"
-            disabled={Boolean(focusedSlug)}
-            onClick={() => nudgeTrack(360)}
-            className="w-10 h-10 rounded-full border flex items-center justify-center"
-            style={{
-              borderColor: isDark ? "#ffffff" : "#000000",
-              color: isDark ? "#ffffff" : "#000000",
-              backgroundColor: isDark ? "#000000" : "#ffffff",
-            }}
-          >
-            <ChevronLeft size={16} strokeWidth={1.75} />
-          </button>
-          <button
-            type="button"
-            aria-label="Scroll rail right"
-            disabled={Boolean(focusedSlug)}
-            onClick={() => nudgeTrack(-360)}
-            className="w-10 h-10 rounded-full border flex items-center justify-center"
-            style={{
-              borderColor: isDark ? "#ffffff" : "#000000",
-              color: isDark ? "#ffffff" : "#000000",
-              backgroundColor: isDark ? "#000000" : "#ffffff",
-            }}
-          >
-            <ChevronRight size={16} strokeWidth={1.75} />
-          </button>
+          <Magnet strength={0.3}>
+            <button
+              type="button"
+              aria-label="Scroll rail left"
+              disabled={Boolean(focusedSlug)}
+              onClick={() => nudgeTrack(360)}
+              className="w-10 h-10 rounded-full border flex items-center justify-center"
+              style={{
+                borderColor: isDark ? "#ffffff" : "#000000",
+                color: isDark ? "#ffffff" : "#000000",
+                backgroundColor: isDark ? "#000000" : "#ffffff",
+              }}
+            >
+              <ChevronLeft size={16} strokeWidth={1.75} />
+            </button>
+          </Magnet>
+          <Magnet strength={0.3}>
+            <button
+              type="button"
+              aria-label="Scroll rail right"
+              disabled={Boolean(focusedSlug)}
+              onClick={() => nudgeTrack(-360)}
+              className="w-10 h-10 rounded-full border flex items-center justify-center"
+              style={{
+                borderColor: isDark ? "#ffffff" : "#000000",
+                color: isDark ? "#ffffff" : "#000000",
+                backgroundColor: isDark ? "#000000" : "#ffffff",
+              }}
+            >
+              <ChevronRight size={16} strokeWidth={1.75} />
+            </button>
+          </Magnet>
         </div>
       </div>
 

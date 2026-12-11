@@ -6,6 +6,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -33,6 +34,7 @@ export type TransitionPhase = "idle" | "entering" | "holding" | "exiting";
 
 export interface BagItemInput {
   slug: string;
+  sku?: string;
   name: string;
   brand: string;
   price: number;
@@ -51,14 +53,19 @@ interface MotionContextValue {
   headerTheme: "light" | "dark";
   headerVisible: boolean;
   setHeaderForceVisible: (force: boolean) => void;
-  scrollProgress: number;
+  subscribeScrollProgress: (listener: (progress: number) => void) => () => void;
   transitionPhase: TransitionPhase;
   navigateWithTransition: (href: string) => void;
   refreshThemeTriggers: () => void;
   cartCount: number;
   bagItems: BagItemInput[];
   addToBag: (item: BagItemInput) => void;
+  updateBagQuantity: (index: number, quantity: number) => void;
+  removeFromBag: (index: number) => void;
+  clearBag: () => void;
   wishlistCount: number;
+  wishlistSlugs: string[];
+  toggleWishlist: (slug: string) => void;
 }
 
 const MotionContext = createContext<MotionContextValue | null>(null);
@@ -87,20 +94,80 @@ export function MotionProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   const lenisRef = useRef<Lenis | null>(null);
+  const progressListenersRef = useRef<Set<(p: number) => void>>(new Set());
+  const headerVisibleRef = useRef(true);
+
   const [reducedMotion, setReducedMotion] = useState(false);
   const [lowPerf, setLowPerf] = useState(false);
   const [preloaderDone, setPreloaderDone] = useState(false);
   const [headerTheme, setHeaderTheme] = useState<"light" | "dark">("light");
   const [headerVisible, setHeaderVisible] = useState(true);
   const [headerForceVisible, setHeaderForceVisible] = useState(false);
-  const [scrollProgress, setScrollProgress] = useState(0);
   const [transitionPhase, setTransitionPhase] =
     useState<TransitionPhase>("idle");
   const transitionPhaseRef = useRef<TransitionPhase>("idle");
   const [bagItems, setBagItems] = useState<BagItemInput[]>([]);
-  const [wishlistCount] = useState(0);
+  const bagHydratedRef = useRef(false);
+  const [wishlistSlugs, setWishlistSlugs] = useState<string[]>([]);
+  const wishlistHydratedRef = useRef(false);
 
-  const cartCount = bagItems.reduce((sum, item) => sum + item.quantity, 0);
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("feathers_bag_v1");
+      if (saved) {
+        const parsed = JSON.parse(saved) as BagItemInput[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          requestAnimationFrame(() => setBagItems(parsed));
+        }
+      }
+      const savedWish = window.localStorage.getItem("feathers_wishlist_v1");
+      if (savedWish) {
+        const parsedWish = JSON.parse(savedWish) as string[];
+        if (Array.isArray(parsedWish) && parsedWish.length > 0) {
+          requestAnimationFrame(() => setWishlistSlugs(parsedWish));
+        }
+      }
+    } catch {
+      // Ignore invalid localStorage payload
+    } finally {
+      bagHydratedRef.current = true;
+      wishlistHydratedRef.current = true;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!bagHydratedRef.current) return;
+    try {
+      window.localStorage.setItem("feathers_bag_v1", JSON.stringify(bagItems));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [bagItems]);
+
+  useEffect(() => {
+    if (!wishlistHydratedRef.current) return;
+    try {
+      window.localStorage.setItem(
+        "feathers_wishlist_v1",
+        JSON.stringify(wishlistSlugs)
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [wishlistSlugs]);
+
+  const wishlistCount = wishlistSlugs.length;
+
+  const toggleWishlist = useCallback((slug: string) => {
+    setWishlistSlugs((prev) =>
+      prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]
+    );
+  }, []);
+
+  const cartCount = useMemo(
+    () => bagItems.reduce((sum, item) => sum + item.quantity, 0),
+    [bagItems]
+  );
 
   const addToBag = useCallback((incoming: BagItemInput) => {
     setBagItems((prev) => {
@@ -114,6 +181,7 @@ export function MotionProvider({ children }: { children: React.ReactNode }) {
         const next = [...prev];
         next[idx] = {
           ...next[idx],
+          sku: incoming.sku ?? next[idx].sku,
           quantity: next[idx].quantity + incoming.quantity,
         };
         return next;
@@ -122,10 +190,38 @@ export function MotionProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const updateBagQuantity = useCallback((index: number, quantity: number) => {
+    setBagItems((prev) => {
+      if (index < 0 || index >= prev.length) return prev;
+      if (quantity <= 0) return prev.filter((_, i) => i !== index);
+      const next = [...prev];
+      next[index] = { ...next[index], quantity };
+      return next;
+    });
+  }, []);
+
+  const removeFromBag = useCallback((index: number) => {
+    setBagItems((prev) => prev.filter((_, i) => i !== index));
+  }, []);
+
+  const clearBag = useCallback(() => {
+    setBagItems([]);
+  }, []);
+
   const updateTransitionPhase = useCallback((next: TransitionPhase) => {
     transitionPhaseRef.current = next;
     setTransitionPhase(next);
   }, []);
+
+  const subscribeScrollProgress = useCallback(
+    (listener: (progress: number) => void) => {
+      progressListenersRef.current.add(listener);
+      return () => {
+        progressListenersRef.current.delete(listener);
+      };
+    },
+    []
+  );
 
   const lastScrollYRef = useRef(0);
   const pendingHrefRef = useRef<string | null>(null);
@@ -140,37 +236,57 @@ export function MotionProvider({ children }: { children: React.ReactNode }) {
     return () => mq.removeEventListener("change", update);
   }, []);
 
-  // Performance monitor: sample first 60 frames; if avg > 18ms drop blur & shorten reveals
+  // Early low-end hardware guard + post-preloader frame-time profiler
   useEffect(() => {
+    const nav = navigator as Navigator & { deviceMemory?: number };
+    const lowCores =
+      typeof nav.hardwareConcurrency === "number" && nav.hardwareConcurrency <= 4;
+    const lowMem = typeof nav.deviceMemory === "number" && nav.deviceMemory <= 4;
+    if (lowCores || lowMem) {
+      const raf = requestAnimationFrame(() => {
+        setLowPerf(true);
+        document.documentElement.dataset.perf = "low";
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+
+    if (!preloaderDone) return;
+
     let rafId = 0;
     let frames = 0;
     let prev = performance.now();
     const deltas: number[] = [];
 
-    const tick = (now: number) => {
-      const dt = now - prev;
-      prev = now;
-      // Ignore initial setup spike on frame 0
-      if (frames > 2) {
-        deltas.push(dt);
-      }
-      frames += 1;
-      if (frames < MOTION.performance.sampleFrames) {
-        rafId = requestAnimationFrame(tick);
-      } else if (deltas.length > 0) {
-        const avg = deltas.reduce((acc, v) => acc + v, 0) / deltas.length;
-        if (avg > MOTION.performance.maxAvgFrameMs) {
-          setLowPerf(true);
-          document.documentElement.dataset.perf = "low";
+    const startTimer = window.setTimeout(() => {
+      prev = performance.now();
+      const tick = (now: number) => {
+        const dt = now - prev;
+        prev = now;
+        if (frames > 4) {
+          deltas.push(dt);
         }
-      }
+        frames += 1;
+        if (frames < MOTION.performance.sampleFrames) {
+          rafId = requestAnimationFrame(tick);
+        } else if (deltas.length > 0) {
+          const sorted = [...deltas].sort((a, b) => a - b);
+          const median = sorted[Math.floor(sorted.length / 2)];
+          if (median > MOTION.performance.maxAvgFrameMs) {
+            setLowPerf(true);
+            document.documentElement.dataset.perf = "low";
+          }
+        }
+      };
+      rafId = requestAnimationFrame(tick);
+    }, 600);
+
+    return () => {
+      window.clearTimeout(startTimer);
+      cancelAnimationFrame(rafId);
     };
+  }, [preloaderDone]);
 
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, []);
-
-  // Single scroll source: Lenis wired into the GSAP ticker
+  // Single scroll source: Lenis wired into the GSAP ticker (ZERO React re-renders per scroll frame)
   useEffect(() => {
     const lenis = new Lenis({
       lerp: reducedMotion ? 1 : MOTION.lenis.lerp,
@@ -188,18 +304,28 @@ export function MotionProvider({ children }: { children: React.ReactNode }) {
     }) => {
       ScrollTrigger.update();
       const max = Math.max(1, limit);
-      setScrollProgress(Math.min(1, Math.max(0, scroll / max)));
+      const progress = Math.min(1, Math.max(0, scroll / max));
+      progressListenersRef.current.forEach((cb) => cb(progress));
 
       const prevY = lastScrollYRef.current;
       const delta = scroll - prevY;
       lastScrollYRef.current = scroll;
 
       if (scroll <= 48) {
-        setHeaderVisible(true);
+        if (!headerVisibleRef.current) {
+          headerVisibleRef.current = true;
+          setHeaderVisible(true);
+        }
       } else if (delta > 6) {
-        setHeaderVisible(false);
+        if (headerVisibleRef.current) {
+          headerVisibleRef.current = false;
+          setHeaderVisible(false);
+        }
       } else if (delta < -6) {
-        setHeaderVisible(true);
+        if (!headerVisibleRef.current) {
+          headerVisibleRef.current = true;
+          setHeaderVisible(true);
+        }
       }
     };
 
@@ -285,7 +411,7 @@ export function MotionProvider({ children }: { children: React.ReactNode }) {
       void nextPathname;
       const timer = window.setTimeout(() => {
         refreshThemeTriggers();
-      }, 120);
+      }, 140);
 
       if (
         transitionPhaseRef.current === "holding" ||
@@ -321,7 +447,6 @@ export function MotionProvider({ children }: { children: React.ReactNode }) {
     (href: string) => {
       if (!href) return;
 
-      // In-page hash navigation
       if (href.startsWith("#")) {
         const target = document.querySelector<HTMLElement>(href);
         if (target && lenisRef.current) {
@@ -360,27 +485,56 @@ export function MotionProvider({ children }: { children: React.ReactNode }) {
     [reducedMotion, router, updateTransitionPhase]
   );
 
+  const contextValue = useMemo<MotionContextValue>(
+    () => ({
+      scrollTo,
+      reducedMotion,
+      lowPerf,
+      preloaderDone,
+      setPreloaderDone,
+      headerTheme,
+      headerVisible: headerVisible || headerForceVisible,
+      setHeaderForceVisible,
+      subscribeScrollProgress,
+      transitionPhase,
+      navigateWithTransition,
+      refreshThemeTriggers,
+      cartCount,
+      bagItems,
+      addToBag,
+      updateBagQuantity,
+      removeFromBag,
+      clearBag,
+      wishlistCount,
+      wishlistSlugs,
+      toggleWishlist,
+    }),
+    [
+      scrollTo,
+      reducedMotion,
+      lowPerf,
+      preloaderDone,
+      headerTheme,
+      headerVisible,
+      headerForceVisible,
+      subscribeScrollProgress,
+      transitionPhase,
+      navigateWithTransition,
+      refreshThemeTriggers,
+      cartCount,
+      bagItems,
+      addToBag,
+      updateBagQuantity,
+      removeFromBag,
+      clearBag,
+      wishlistCount,
+      wishlistSlugs,
+      toggleWishlist,
+    ]
+  );
+
   return (
-    <MotionContext.Provider
-      value={{
-        scrollTo,
-        reducedMotion,
-        lowPerf,
-        preloaderDone,
-        setPreloaderDone,
-        headerTheme,
-        headerVisible: headerVisible || headerForceVisible,
-        setHeaderForceVisible,
-        scrollProgress,
-        transitionPhase,
-        navigateWithTransition,
-        refreshThemeTriggers,
-        cartCount,
-        bagItems,
-        addToBag,
-        wishlistCount,
-      }}
-    >
+    <MotionContext.Provider value={contextValue}>
       <Suspense fallback={null}>
         <PathnameWatcher onPathChange={handlePathChange} />
       </Suspense>

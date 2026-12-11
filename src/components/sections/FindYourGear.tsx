@@ -7,6 +7,10 @@ import { ArrowRight } from "lucide-react";
 import { MOTION, assetUrl } from "@/config/site";
 import { useMotionContext } from "@/providers/MotionProvider";
 import { TransitionLink } from "@/components/TransitionLink";
+import { SpotlightCard } from "@/components/reactbits/SpotlightCard";
+import { Magnet } from "@/components/reactbits/Magnet";
+import { SplitBlurText } from "@/components/reactbits/SplitBlurText";
+import { DecryptedText } from "@/components/reactbits/DecryptedText";
 
 interface BentoCardItem {
   id: string;
@@ -120,27 +124,6 @@ export function FindYourGear() {
     if (!section || !grid || reducedMotion) return;
 
     const ctx = gsap.context(() => {
-      const headingLines = section.querySelectorAll<HTMLElement>(
-        "[data-reveal-line]"
-      );
-      if (headingLines.length > 0) {
-        gsap.fromTo(
-          headingLines,
-          { yPercent: MOTION.distances.textRevealYPercent },
-          {
-            yPercent: 0,
-            duration: MOTION.durations.reveal,
-            stagger: MOTION.staggers.textLine,
-            ease: MOTION.gsap.easeOut,
-            scrollTrigger: {
-              trigger: section,
-              start: "top 82%",
-              once: true,
-            },
-          }
-        );
-      }
-
       const cards = grid.querySelectorAll<HTMLElement>("[data-bento-card]");
       gsap.fromTo(
         cards,
@@ -179,137 +162,161 @@ export function FindYourGear() {
         {/* Editorial Header Row */}
         <div className="grid grid-cols-12 gap-6 items-end mb-14 lg:mb-20 pb-8 border-b border-black">
           <div className="col-span-12 lg:col-span-8">
-            <span className="type-label block mb-4">
-              S1 · DISCIPLINE ARCHIVE
-            </span>
-            <div className="line-mask">
-              <h2 data-reveal-line className="type-display text-black">
-                FIND YOUR GEAR
-              </h2>
-            </div>
+            <DecryptedText
+              text="S1 · DISCIPLINE ARCHIVE"
+              animateOn="view"
+              className="type-label block mb-4"
+            />
+            <SplitBlurText
+              text="FIND YOUR GEAR"
+              as="h2"
+              className="type-display text-black"
+            />
           </div>
           <div className="col-span-12 lg:col-span-4 flex flex-col gap-3">
-            <span className="type-label">06 CATEGORIES · PRO SPEC</span>
-            <div className="line-mask">
-              <p data-reveal-line className="type-body text-black">
-                Tournament-spec racquets, footwear, bags, and court essentials
-                curated by discipline.
-              </p>
-            </div>
+            <DecryptedText
+              text="06 CATEGORIES · PRO SPEC"
+              animateOn="view"
+              className="type-label"
+            />
+            <p className="type-body text-black">
+              Tournament-spec racquets, footwear, bags, and court essentials
+              curated by discipline.
+            </p>
           </div>
         </div>
 
-        {/* 12-Column Studio Bento Grid */}
+        {/* 12-Column Studio Bento Grid with Cursor-Tracking SpotlightCards */}
         <div ref={gridRef} className="grid grid-cols-12 gap-6">
           {BENTO_CARDS.map((card) => {
             const isHorizontal = card.id === "accessories";
             return (
-              <TransitionLink
+              <div
                 key={card.id}
-                href={card.href}
                 data-bento-card
-                data-cursor="view"
-                className={`${card.spanClass} group relative border border-black rounded-[28px] bg-white text-black p-7 lg:p-9 flex ${
-                  isHorizontal
-                    ? "flex-col md:flex-row md:items-center md:justify-between gap-6"
-                    : "flex-col justify-between"
-                } overflow-hidden hover:bg-black hover:text-white`}
-                style={{
-                  transition: `background-color ${MOTION.durations.bentoInvert * 1000}ms ${MOTION.easeCss}, color ${MOTION.durations.bentoInvert * 1000}ms ${MOTION.easeCss}`,
-                }}
+                className={card.spanClass}
               >
-                {/* Pure White Studio Spotlight Aura appearing on black hover */}
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 studio-glow-white opacity-0 group-hover:opacity-100 pointer-events-none"
-                  style={{
-                    transition: `opacity ${MOTION.durations.bentoInvert * 1000}ms ${MOTION.easeCss}`,
-                  }}
-                />
-
-                {/* Top Corner Index & Registration Crosshair */}
-                {!isHorizontal && (
-                  <div className="relative z-10 flex items-center justify-between">
-                    <span className="type-label">{card.index}</span>
-                    <span aria-hidden="true" className="font-mono text-[13px] leading-none">
-                      +
-                    </span>
-                  </div>
-                )}
-
-                {/* Product Showcase Stage with realistic drop-shadow + grounded floor shadow */}
-                <div
-                  className={`relative z-10 flex flex-col items-center justify-center ${
-                    card.isFeatured
-                      ? "flex-1 min-h-[380px] lg:min-h-[490px] py-4"
-                      : isHorizontal
-                      ? "h-[160px] md:h-[190px] md:w-[280px] md:order-2"
-                      : "h-[190px] py-2"
-                  }`}
+                <SpotlightCard
+                  spotlightColor="rgba(255, 255, 255, 0.24)"
+                  spotlightSize={480}
+                  className="h-full rounded-[28px] overflow-hidden"
                 >
-                  {card.isShuttleGraphic ? (
-                    <ShuttlecockVector />
-                  ) : (
-                    card.image && (
-                      <img
-                        src={assetUrl(card.image)}
-                        alt={card.imageAlt || card.title}
-                        className={`max-h-full max-w-full object-contain product-shadow-light group-hover:scale-[1.05] ${
-                          card.isFeatured ? "scale-[1.06]" : ""
-                        }`}
-                        style={{
-                          transition: `transform ${MOTION.durations.bentoPhotoScale * 1000}ms ${MOTION.easeCss}`,
-                        }}
-                      />
-                    )
-                  )}
-
-                  {/* Grounded Floor Contact Shadow */}
-                  <div
-                    aria-hidden="true"
-                    className={`h-[14px] rounded-full floor-shadow-black group-hover:opacity-0 pointer-events-none ${
-                      card.isFeatured ? "w-[42%] mt-2" : "w-[55%] mt-1"
-                    }`}
-                  />
-                </div>
-
-                {/* Label + Heading + 44px Round Arrow Button */}
-                <div
-                  className={`relative z-10 flex items-end justify-between gap-4 ${
-                    isHorizontal
-                      ? "md:order-1 md:flex-1 md:items-center"
-                      : "pt-5 border-t border-current"
-                  }`}
-                >
-                  <div className="flex flex-col gap-2">
-                    <span className="type-label">
-                      {isHorizontal ? `${card.index} · ${card.label}` : card.label}
-                    </span>
-                    <h3
-                      className="type-heading"
-                      style={{
-                        fontSize: card.isFeatured
-                          ? "clamp(38px, 4.2vw, 58px)"
-                          : "clamp(26px, 2.4vw, 36px)",
-                      }}
-                    >
-                      {card.title}
-                    </h3>
-                  </div>
-
-                  <span
-                    aria-hidden="true"
-                    className={`w-[44px] h-[44px] shrink-0 rounded-full border border-black bg-black text-white flex items-center justify-center group-hover:bg-white group-hover:text-black group-hover:border-white group-hover:-rotate-45 ${
-                      isHorizontal ? "md:ml-6" : ""
-                    }`}
+                  <TransitionLink
+                    href={card.href}
+                    data-cursor="view"
+                    className={`group relative h-full border border-black rounded-[28px] bg-white text-black p-7 lg:p-9 flex ${
+                      isHorizontal
+                        ? "flex-col md:flex-row md:items-center md:justify-between gap-6"
+                        : "flex-col justify-between"
+                    } overflow-hidden hover:bg-black hover:text-white`}
                     style={{
-                      transition: `transform ${MOTION.durations.bentoInvert * 1000}ms ${MOTION.easeCss}, background-color ${MOTION.durations.bentoInvert * 1000}ms ${MOTION.easeCss}, color ${MOTION.durations.bentoInvert * 1000}ms ${MOTION.easeCss}, border-color ${MOTION.durations.bentoInvert * 1000}ms ${MOTION.easeCss}`,
+                      transition: `background-color ${MOTION.durations.bentoInvert * 1000}ms ${MOTION.easeCss}, color ${MOTION.durations.bentoInvert * 1000}ms ${MOTION.easeCss}`,
                     }}
                   >
-                    <ArrowRight size={18} strokeWidth={1.75} />
-                  </span>
-                </div>
-              </TransitionLink>
+                    {/* Static white studio aura behind product on black hover */}
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 studio-glow-white opacity-0 group-hover:opacity-100 pointer-events-none"
+                      style={{
+                        transition: `opacity ${MOTION.durations.bentoInvert * 1000}ms ${MOTION.easeCss}`,
+                      }}
+                    />
+
+                    {/* Top Corner Index & Registration Crosshair */}
+                    {!isHorizontal && (
+                      <div className="relative z-10 flex items-center justify-between">
+                        <span className="type-label">{card.index}</span>
+                        <span
+                          aria-hidden="true"
+                          className="font-mono text-[13px] leading-none"
+                        >
+                          +
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Product Showcase Stage */}
+                    <div
+                      className={`relative z-10 flex flex-col items-center justify-center ${
+                        card.isFeatured
+                          ? "flex-1 min-h-[380px] lg:min-h-[490px] py-4"
+                          : isHorizontal
+                          ? "h-[160px] md:h-[190px] md:w-[280px] md:order-2"
+                          : "h-[190px] py-2"
+                      }`}
+                    >
+                      {card.isShuttleGraphic ? (
+                        <ShuttlecockVector />
+                      ) : (
+                        card.image && (
+                          <img
+                            src={assetUrl(card.image)}
+                            alt={card.imageAlt || card.title}
+                            className={`max-h-full max-w-full object-contain product-shadow-light group-hover:scale-[1.05] ${
+                              card.isFeatured ? "scale-[1.06]" : ""
+                            }`}
+                            style={{
+                              transition: `transform ${MOTION.durations.bentoPhotoScale * 1000}ms ${MOTION.easeCss}`,
+                            }}
+                          />
+                        )
+                      )}
+
+                      <div
+                        aria-hidden="true"
+                        className={`h-[14px] rounded-full floor-shadow-black group-hover:opacity-0 pointer-events-none ${
+                          card.isFeatured ? "w-[42%] mt-2" : "w-[55%] mt-1"
+                        }`}
+                      />
+                    </div>
+
+                    {/* Label + Heading + Magnetic 44px Arrow */}
+                    <div
+                      className={`relative z-10 flex items-end justify-between gap-4 ${
+                        isHorizontal
+                          ? "md:order-1 md:flex-1 md:items-center"
+                          : "pt-5 border-t border-current"
+                      }`}
+                    >
+                      <div className="flex flex-col gap-2">
+                        <DecryptedText
+                          text={
+                            isHorizontal
+                              ? `${card.index} · ${card.label}`
+                              : card.label
+                          }
+                          animateOn="hover"
+                          className="type-label"
+                        />
+                        <h3
+                          className="type-heading"
+                          style={{
+                            fontSize: card.isFeatured
+                              ? "clamp(38px, 4.2vw, 58px)"
+                              : "clamp(26px, 2.4vw, 36px)",
+                          }}
+                        >
+                          {card.title}
+                        </h3>
+                      </div>
+
+                      <Magnet strength={0.32} className="shrink-0">
+                        <span
+                          aria-hidden="true"
+                          className={`w-[44px] h-[44px] rounded-full border border-black bg-black text-white flex items-center justify-center group-hover:bg-white group-hover:text-black group-hover:border-white group-hover:-rotate-45 ${
+                            isHorizontal ? "md:ml-6" : ""
+                          }`}
+                          style={{
+                            transition: `transform ${MOTION.durations.bentoInvert * 1000}ms ${MOTION.easeCss}, background-color ${MOTION.durations.bentoInvert * 1000}ms ${MOTION.easeCss}, color ${MOTION.durations.bentoInvert * 1000}ms ${MOTION.easeCss}, border-color ${MOTION.durations.bentoInvert * 1000}ms ${MOTION.easeCss}`,
+                          }}
+                        >
+                          <ArrowRight size={18} strokeWidth={1.75} />
+                        </span>
+                      </Magnet>
+                    </div>
+                  </TransitionLink>
+                </SpotlightCard>
+              </div>
             );
           })}
         </div>

@@ -17,6 +17,7 @@ const nextConfig: NextConfig = {
     : {
         cacheComponents: true,
         partialPrefetching: true,
+        serverExternalPackages: ["@electric-sql/pglite", "pg"],
       }),
   env: {
     NEXT_PUBLIC_BASE_PATH: repoBasePath,

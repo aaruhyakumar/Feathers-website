@@ -8,6 +8,9 @@ import { Product, formatINR, getProductsByCategory } from "@/data/products";
 import { useMotionContext } from "@/providers/MotionProvider";
 import { AccessoryArtwork } from "@/components/AccessoryArtwork";
 import { QuickViewDrawer } from "@/components/QuickViewDrawer";
+import { VantaBackdrop } from "@/components/VantaBackdrop";
+import { SplitBlurText } from "@/components/reactbits/SplitBlurText";
+import { DecryptedText } from "@/components/reactbits/DecryptedText";
 
 const ACCESSORY_CATEGORIES = [
   "Shuttles",
@@ -46,7 +49,7 @@ function SmallHangerSvg() {
 }
 
 export function AccessoriesLine() {
-  const { reducedMotion } = useMotionContext();
+  const { reducedMotion, lowPerf } = useMotionContext();
   const accessories = useMemo(() => getProductsByCategory("accessories"), []);
 
   const outerRef = useRef<HTMLElement | null>(null);
@@ -54,28 +57,37 @@ export function AccessoriesLine() {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const progressBarRef = useRef<HTMLDivElement | null>(null);
   const swayTweensRef = useRef<Map<string, gsap.core.Tween>>(new Map());
+  const cachedItemsRef = useRef<Array<{ el: HTMLElement; centerX: number }>>([]);
+  const viewportWidthRef = useRef<number>(1440);
+  const lastCategoryIdxRef = useRef<number>(0);
 
-  const [scrollProgress, setScrollProgress] = useState(0);
+  const [activeCategoryIndex, setActiveCategoryIndex] = useState(0);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
 
-  const activeCategoryIndex = Math.min(
-    ACCESSORY_CATEGORIES.length - 1,
-    Math.floor(scrollProgress * ACCESSORY_CATEGORIES.length)
-  );
-
-  const syncSagPositions = useCallback(() => {
+  const measureItemCenters = useCallback(() => {
     const track = trackRef.current;
     if (!track) return;
-    const vw = window.innerWidth || 1440;
+    viewportWidthRef.current = window.innerWidth || 1440;
+    const nodes = Array.from(
+      track.querySelectorAll<HTMLElement>("[data-acc-sag]")
+    );
+    cachedItemsRef.current = nodes.map((el) => ({
+      el,
+      centerX: el.offsetLeft + el.offsetWidth / 2,
+    }));
+  }, []);
+
+  // Zero-DOM-read sag calculation from cached offsets + current trackX
+  const applySagFromTrackX = useCallback((trackX: number) => {
+    const vw = viewportWidthRef.current || 1440;
     const sagDepth = MOTION.distances.accessoriesLineSagPx;
-    const items = track.querySelectorAll<HTMLElement>("[data-acc-sag]");
-    items.forEach((el) => {
-      const rect = el.getBoundingClientRect();
-      const centerX = rect.left + rect.width / 2;
-      const u = Math.max(0, Math.min(1, centerX / vw));
+    const items = cachedItemsRef.current;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const u = Math.max(0, Math.min(1, (item.centerX + trackX) / vw));
       const sagY = sagDepth * 4 * u * (1 - u);
-      gsap.set(el, { y: sagY });
-    });
+      item.el.style.transform = `translate3d(0, ${sagY.toFixed(2)}px, 0)`;
+    }
   }, []);
 
   useEffect(() => {
@@ -88,8 +100,11 @@ export function AccessoriesLine() {
     swayMap.forEach((t) => t.kill());
     swayMap.clear();
 
+    measureItemCenters();
+    applySagFromTrackX(0);
+
     const ctx = gsap.context(() => {
-      if (!reducedMotion) {
+      if (!reducedMotion && !lowPerf) {
         const swayNodes = track.querySelectorAll<HTMLElement>("[data-acc-sway]");
         swayNodes.forEach((node, idx) => {
           const slug = node.dataset.accSway || String(idx);
@@ -103,14 +118,13 @@ export function AccessoriesLine() {
               ease: "sine.inOut",
               repeat: -1,
               yoyo: true,
+              paused: true,
             }
           );
           tween.seek(phase);
           swayMap.set(slug, tween);
         });
       }
-
-      syncSagPositions();
 
       if (!reducedMotion) {
         ScrollTrigger.create({
@@ -123,18 +137,26 @@ export function AccessoriesLine() {
           anticipatePin: 1,
           onUpdate: (self) => {
             const p = self.progress;
-            setScrollProgress(p);
+            const nextCat = Math.min(
+              ACCESSORY_CATEGORIES.length - 1,
+              Math.floor(p * ACCESSORY_CATEGORIES.length)
+            );
+            if (nextCat !== lastCategoryIdxRef.current) {
+              lastCategoryIdxRef.current = nextCat;
+              setActiveCategoryIndex(nextCat);
+            }
 
             const maxTravel = Math.max(
               0,
               track.scrollWidth - window.innerWidth + window.innerWidth * 0.08
             );
-            gsap.set(track, { x: -maxTravel * p });
+            const trackX = -maxTravel * p;
+            track.style.transform = `translate3d(${trackX.toFixed(2)}px, 0, 0)`;
 
             if (progressBarRef.current) {
-              gsap.set(progressBarRef.current, { scaleX: p });
+              progressBarRef.current.style.transform = `scaleX(${p})`;
             }
-            syncSagPositions();
+            applySagFromTrackX(trackX);
           },
         });
       }
@@ -142,22 +164,37 @@ export function AccessoriesLine() {
       ScrollTrigger.refresh();
     }, outer);
 
+    // Pause idle sway tweens whenever section is off-screen
+    const io = new IntersectionObserver(
+      (entries) => {
+        const visible = Boolean(entries[0]?.isIntersecting);
+        swayMap.forEach((tween) => {
+          if (visible) tween.resume();
+          else tween.pause();
+        });
+      },
+      { rootMargin: "160px 0px" }
+    );
+    io.observe(outer);
+
     const onResize = () => {
-      syncSagPositions();
+      measureItemCenters();
+      applySagFromTrackX(0);
       ScrollTrigger.refresh();
     };
     window.addEventListener("resize", onResize);
 
     return () => {
+      io.disconnect();
       window.removeEventListener("resize", onResize);
       swayMap.forEach((t) => t.kill());
       swayMap.clear();
       ctx.revert();
     };
-  }, [reducedMotion, syncSagPositions]);
+  }, [applySagFromTrackX, lowPerf, measureItemCenters, reducedMotion]);
 
   const handleItemEnter = (slug: string, el: HTMLElement) => {
-    if (reducedMotion) return;
+    if (reducedMotion || lowPerf) return;
     const liftNode = el.querySelector<HTMLElement>("[data-acc-lift]");
     const swayNode = el.querySelector<HTMLElement>("[data-acc-sway]");
     if (liftNode) {
@@ -182,7 +219,7 @@ export function AccessoriesLine() {
   };
 
   const handleItemLeave = (slug: string, el: HTMLElement) => {
-    if (reducedMotion) return;
+    if (reducedMotion || lowPerf) return;
     const liftNode = el.querySelector<HTMLElement>("[data-acc-lift]");
     const swayNode = el.querySelector<HTMLElement>("[data-acc-sway]");
     if (liftNode) {
@@ -214,24 +251,34 @@ export function AccessoriesLine() {
     >
       <div
         ref={pinRef}
-        className="relative w-full h-screen bg-white text-black studio-grid-light overflow-hidden flex flex-col justify-between"
+        className="relative w-full h-screen bg-white text-black overflow-hidden flex flex-col justify-between"
       >
+        <VantaBackdrop variant="fog-light" opacity={0.78} className="z-0" />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 studio-grid-light pointer-events-none z-[1]"
+        />
+
         {/* Top Header above 28% wire */}
         <div className="site-container pt-20 lg:pt-24 flex flex-wrap items-end justify-between gap-4 z-20">
           <div>
-            <span className="type-label block mb-2">
-              S6 · COURT ACCESSORIES LINE
-            </span>
-            <h2
+            <DecryptedText
+              text="S6 · COURT ACCESSORIES LINE"
+              animateOn="view"
+              className="type-label block mb-2"
+            />
+            <SplitBlurText
+              text="ESSENTIALS ON THE LINE"
+              as="h2"
               className="type-heading text-black"
               style={{ fontSize: "clamp(26px, 3vw, 52px)" }}
-            >
-              ESSENTIALS ON THE LINE
-            </h2>
+            />
           </div>
-          <span className="type-label text-black">
-            SCROLL TO TRAVERSE · CLICK FOR QUICK VIEW
-          </span>
+          <DecryptedText
+            text="SCROLL TO TRAVERSE · CLICK FOR QUICK VIEW"
+            animateOn="view"
+            className="type-label text-black"
+          />
         </div>
 
         {/* Sagging SVG Wire across section at 28% height (quadratic curve, 24px deep) */}
@@ -271,7 +318,7 @@ export function AccessoriesLine() {
                 onMouseLeave={(e) =>
                   handleItemLeave(item.slug, e.currentTarget)
                 }
-                className="shrink-0 w-[165px] md:w-[195px] xl:w-[225px]"
+                className="shrink-0 w-[165px] md:w-[195px] xl:w-[225px] will-change-transform"
               >
                 <div data-acc-lift>
                   <div
@@ -287,12 +334,10 @@ export function AccessoriesLine() {
                       onClick={() => setSelectedProduct(item)}
                       className="group w-full text-center flex flex-col items-center cursor-pointer bg-transparent text-black"
                     >
-                      {/* Hanging Price Tag */}
                       <span className="type-label px-3 py-1 border border-black bg-white text-black mb-2 group-hover:bg-black group-hover:text-white transition-colors duration-200">
                         {formatINR(item.price)}
                       </span>
 
-                      {/* Frameless Hanging Object + Realistic CSS Shadow */}
                       <div className="w-full h-[155px] md:h-[185px] xl:h-[215px] flex items-center justify-center p-2">
                         <AccessoryArtwork
                           product={item}
@@ -300,13 +345,11 @@ export function AccessoriesLine() {
                         />
                       </div>
 
-                      {/* Floor Shadow Pool */}
                       <div
                         aria-hidden="true"
                         className="w-[46%] h-[10px] rounded-full floor-shadow-black pointer-events-none"
                       />
 
-                      {/* Clean Index & Title */}
                       <div className="w-full pt-2">
                         <span className="type-label block">
                           {String(idx + 1).padStart(2, "0")} ·{" "}
@@ -330,7 +373,7 @@ export function AccessoriesLine() {
           </div>
         </div>
 
-        {/* Bottom 2px Category Progress Bar */}
+        {/* Bottom 2px Category Progress Bar (driven directly via ref) */}
         <div className="site-container pb-6 lg:pb-8 z-30">
           <div className="flex items-center justify-between gap-4 mb-3">
             {ACCESSORY_CATEGORIES.map((cat, idx) => {
@@ -352,11 +395,9 @@ export function AccessoriesLine() {
           <div className="relative w-full h-[2px] border-t border-black overflow-hidden">
             <div
               ref={progressBarRef}
-              className="absolute inset-0 bg-black origin-left"
+              className="absolute inset-0 bg-black origin-left will-change-transform"
               style={{
-                transform: reducedMotion
-                  ? "scaleX(1)"
-                  : `scaleX(${scrollProgress})`,
+                transform: reducedMotion ? "scaleX(1)" : "scaleX(0)",
               }}
             />
           </div>

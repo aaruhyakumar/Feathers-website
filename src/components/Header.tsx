@@ -7,6 +7,7 @@ import { MEGA_MENUS, MOTION, NAV_ITEMS, SITE } from "@/config/site";
 import { formatINR, getProductBySlug } from "@/data/products";
 import { useMotionContext } from "@/providers/MotionProvider";
 import { TransitionLink } from "@/components/TransitionLink";
+import { Magnet } from "@/components/reactbits/Magnet";
 
 type MegaKey = "racquets" | "shoes" | "bags" | null;
 
@@ -167,21 +168,23 @@ export function Header() {
             <User size={16} strokeWidth={1.5} />
           </TransitionLink>
 
-          <TransitionLink
-            href="/cart"
-            aria-label={`Cart with ${cartCount} items`}
-            className={`inline-flex items-center gap-2 px-4 py-2 type-label rounded-full border ${
-              isDark
-                ? "bg-white text-black border-white hover:bg-black hover:text-white"
-                : "bg-black text-white border-black hover:bg-white hover:text-black"
-            }`}
-            style={{
-              transition: `background-color ${MOTION.durations.micro * 1000}ms ${MOTION.easeCss}, color ${MOTION.durations.micro * 1000}ms ${MOTION.easeCss}`,
-            }}
-          >
-            <ShoppingBag size={14} strokeWidth={1.75} />
-            <span>Bag ({cartCount})</span>
-          </TransitionLink>
+          <Magnet strength={0.22}>
+            <TransitionLink
+              href="/cart"
+              aria-label={`Cart with ${cartCount} items`}
+              className={`inline-flex items-center gap-2 px-4 py-2 type-label rounded-full border ${
+                isDark
+                  ? "bg-white text-black border-white hover:bg-black hover:text-white"
+                  : "bg-black text-white border-black hover:bg-white hover:text-black"
+              }`}
+              style={{
+                transition: `background-color ${MOTION.durations.micro * 1000}ms ${MOTION.easeCss}, color ${MOTION.durations.micro * 1000}ms ${MOTION.easeCss}`,
+              }}
+            >
+              <ShoppingBag size={14} strokeWidth={1.75} />
+              <span>Bag ({cartCount})</span>
+            </TransitionLink>
+          </Magnet>
         </div>
       </div>
 

@@ -43,3 +43,6 @@ next-env.d.ts
 # raw incoming staging assets
 /_incoming_images/
 /*.zip
+
+# local embedded PostgreSQL dev storage
+/.data/

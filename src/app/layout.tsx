@@ -2,12 +2,8 @@ import type { Metadata } from "next";
 import { Geist_Mono, Inter, Inter_Tight } from "next/font/google";
 import "./globals.css";
 import { MotionProvider } from "@/providers/MotionProvider";
-import { Header } from "@/components/Header";
-import { CustomCursor } from "@/components/CustomCursor";
-import { Preloader } from "@/components/Preloader";
-import { PageTransition } from "@/components/PageTransition";
-import { ScrollProgress } from "@/components/ScrollProgress";
-import { GrainOverlay } from "@/components/GrainOverlay";
+import { StorefrontChrome } from "@/components/StorefrontChrome";
+import { StorefrontFooter } from "@/components/StorefrontFooter";
 
 const interTight = Inter_Tight({
   variable: "--font-inter-tight",
@@ -44,13 +40,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="bg-white text-black min-h-screen">
         <MotionProvider>
-          <Preloader />
-          <PageTransition />
-          <ScrollProgress />
-          <GrainOverlay />
-          <CustomCursor />
-          <Header />
+          <StorefrontChrome />
           <main id="main-content">{children}</main>
+          <StorefrontFooter />
         </MotionProvider>
       </body>
     </html>

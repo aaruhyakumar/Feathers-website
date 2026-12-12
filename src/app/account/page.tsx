@@ -1,7 +1,9 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ADMIN_API_MODE, getAdminApiClient } from "@/lib/api/client";
+import type { Role, User } from "@/lib/api/types";
 import { formatINR } from "@/data/products";
 import { TransitionLink } from "@/components/TransitionLink";
 
@@ -48,7 +50,10 @@ interface TrackedOrder {
 }
 
 function AccountContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
+  const adminApi = useMemo(() => getAdminApiClient(), []);
+
   const [orderNumber, setOrderNumber] = useState(
     searchParams.get("order") || "FB-2026-1002"
   );
@@ -61,6 +66,69 @@ function AccountContent() {
 
   const [returnReason, setReturnReason] = useState("");
   const [returnFeedback, setReturnFeedback] = useState<string | null>(null);
+
+  // Admin portal login state
+  const [adminUser, setAdminUser] = useState<User | null>(null);
+  const [adminEmail, setAdminEmail] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
+  const [adminTotp, setAdminTotp] = useState("");
+  const [adminNeeds2fa, setAdminNeeds2fa] = useState(false);
+  const [adminError, setAdminError] = useState<string | null>(null);
+  const [adminBusy, setAdminBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    adminApi.auth
+      .me()
+      .then((res) => {
+        if (active) setAdminUser(res?.user ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [adminApi]);
+
+  const handleAdminLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdminError(null);
+    setAdminBusy(true);
+    try {
+      const res = await adminApi.auth.login({
+        email: adminEmail.trim(),
+        password: adminPassword,
+        totpCode: adminTotp.trim() || undefined,
+      });
+      setAdminUser(res.user);
+      router.push("/admin");
+    } catch (err) {
+      const eObj = err as Error & { requiresTwoFactor?: boolean };
+      if (eObj.requiresTwoFactor) setAdminNeeds2fa(true);
+      setAdminError(eObj.message || "Admin sign in failed.");
+    } finally {
+      setAdminBusy(false);
+    }
+  };
+
+  const handleDemoAdminLogin = async (role: Role) => {
+    if (!adminApi.auth.loginAsDemoRole) return;
+    setAdminError(null);
+    setAdminBusy(true);
+    try {
+      const res = await adminApi.auth.loginAsDemoRole(role);
+      setAdminUser(res.user);
+      router.push("/admin");
+    } catch (err) {
+      setAdminError((err as Error).message || "Demo sign in failed.");
+    } finally {
+      setAdminBusy(false);
+    }
+  };
+
+  const handleAdminLogout = async () => {
+    await adminApi.auth.logout();
+    setAdminUser(null);
+  };
 
   const lookupOrder = useCallback(async (num: string, c: string) => {
     setError(null);
@@ -311,6 +379,152 @@ function AccountContent() {
           </div>
         </div>
       )}
+
+      {/* Admin & Staff Portal Login */}
+      <div className="border border-black p-6 space-y-6">
+        <div className="border-b border-black/15 pb-4 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <span className="type-label text-black/60 block mb-1">
+              STORE OPERATIONS · OWNER &amp; STAFF ACCESS
+            </span>
+            <h2 className="type-heading text-[24px] uppercase">
+              Admin Portal Login
+            </h2>
+          </div>
+          <TransitionLink
+            href={adminUser ? "/admin" : "/admin/login"}
+            className="type-label link-underline"
+          >
+            {adminUser ? "Open Admin Dashboard →" : "Full Login Page →"}
+          </TransitionLink>
+        </div>
+
+        {adminUser ? (
+          <div className="flex flex-wrap items-center justify-between gap-4 bg-black/[0.03] border border-black/20 p-4">
+            <div className="space-y-1">
+              <div className="font-medium text-sm">
+                Signed in as {adminUser.name} ({adminUser.role.toUpperCase()})
+              </div>
+              <div className="font-mono text-xs text-black/60">
+                {adminUser.email}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <TransitionLink
+                href="/admin"
+                className="btn-solid-black px-5 py-2.5 type-label"
+              >
+                Open Admin Dashboard →
+              </TransitionLink>
+              <button
+                type="button"
+                onClick={handleAdminLogout}
+                className="border border-black px-4 py-2.5 type-label hover:bg-black hover:text-white transition-colors"
+              >
+                Sign Out
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-5">
+            {adminError && (
+              <div className="border border-black bg-black text-white px-4 py-3 font-mono text-xs">
+                {adminError}
+              </div>
+            )}
+
+            <form
+              onSubmit={handleAdminLogin}
+              className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end"
+            >
+              <div className="md:col-span-4">
+                <label
+                  htmlFor="acc-admin-email"
+                  className="type-label block mb-1.5"
+                >
+                  Staff / Owner Email
+                </label>
+                <input
+                  id="acc-admin-email"
+                  type="email"
+                  required
+                  value={adminEmail}
+                  onChange={(e) => setAdminEmail(e.target.value)}
+                  placeholder="owner@feathersbadminton.in"
+                  className="w-full border border-black px-3.5 py-2.5 text-sm"
+                />
+              </div>
+              <div className="md:col-span-4">
+                <label
+                  htmlFor="acc-admin-password"
+                  className="type-label block mb-1.5"
+                >
+                  Password
+                </label>
+                <input
+                  id="acc-admin-password"
+                  type="password"
+                  required
+                  value={adminPassword}
+                  onChange={(e) => setAdminPassword(e.target.value)}
+                  placeholder="••••••••••••"
+                  className="w-full border border-black px-3.5 py-2.5 text-sm"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <label
+                  htmlFor="acc-admin-totp"
+                  className="type-label block mb-1.5"
+                >
+                  2FA {adminNeeds2fa ? "(Required)" : "(Owner)"}
+                </label>
+                <input
+                  id="acc-admin-totp"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={adminTotp}
+                  onChange={(e) => setAdminTotp(e.target.value)}
+                  placeholder="123456"
+                  className="w-full border border-black px-3.5 py-2.5 font-mono text-sm"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <button
+                  type="submit"
+                  disabled={adminBusy}
+                  className="w-full btn-solid-black py-3 type-label"
+                >
+                  {adminBusy ? "Signing In..." : "Sign In"}
+                </button>
+              </div>
+            </form>
+
+            {ADMIN_API_MODE === "mock" && (
+              <div className="border-t border-black/15 pt-4 flex flex-wrap items-center justify-between gap-3">
+                <span className="font-mono text-xs text-black/70">
+                  STATIC PREVIEW MODE · ONE-CLICK ADMIN ACCESS:
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {(["owner", "manager", "staff", "viewer"] as const).map(
+                    (role) => (
+                      <button
+                        key={role}
+                        type="button"
+                        disabled={adminBusy}
+                        onClick={() => handleDemoAdminLogin(role)}
+                        className="border border-black px-3.5 py-1.5 type-label uppercase hover:bg-black hover:text-white transition-colors"
+                      >
+                        Login as {role}
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

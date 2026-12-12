@@ -49,7 +49,8 @@ function AdminSessionManager({ children }: { children: React.ReactNode }) {
   const [timeoutWarning, setTimeoutWarning] = useState(false);
   const lastActivityRef = useRef<number>(0);
 
-  const isLoginPage = pathname === "/admin/login";
+  const isLoginPage =
+    pathname === "/admin/login" || pathname === "/admin/login/";
 
   const { data: session, isLoading, refetch } = useQuery({
     queryKey: ["admin-session"],

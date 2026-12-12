@@ -12,11 +12,13 @@ import type {
   User,
 } from "../types";
 import {
+  clearStoredMockSession,
   delay,
   getActiveActor,
+  getStoredMockSession,
   getStoreAndRequire,
-  globalForAuth,
   paginateAndSort,
+  setStoredMockSession,
 } from "./helpers";
 import { mockOrdersProductsApi } from "./orders-products";
 import { mockOpsPosApi } from "./ops-pos";
@@ -93,7 +95,7 @@ export const mockAdminApi: AdminApiClient = {
       const expiresAt = new Date(
         Date.now() + ADMIN_SESSION_CONFIG.inactivityTimeoutMs
       ).toISOString();
-      globalForAuth.__feathersMockSession = { userId: user.id, expiresAt };
+      setStoredMockSession({ userId: user.id, expiresAt });
 
       // Strip sensitive password field
       const publicUser: User = {
@@ -109,19 +111,45 @@ export const mockAdminApi: AdminApiClient = {
       return { user: publicUser, expiresAt };
     },
 
+    async loginAsDemoRole(role) {
+      if (process.env.NEXT_PUBLIC_ADMIN_API_MODE !== "mock" && process.env.GITHUB_PAGES !== "true") {
+        throw new Error("Demo role login is only enabled in static preview mode.");
+      }
+      await delay(60);
+      const store = getMockStore();
+      const user = store.users.find((u) => u.role === role && u.isActive);
+      if (!user) throw new Error(`Demo ${role} account not found.`);
+      user.failedAttempts = 0;
+      user.lockedUntil = null;
+      user.lastLoginAt = new Date().toISOString();
+      const expiresAt = new Date(
+        Date.now() + ADMIN_SESSION_CONFIG.inactivityTimeoutMs
+      ).toISOString();
+      setStoredMockSession({ userId: user.id, expiresAt });
+      return {
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          phone: user.phone,
+          role: user.role,
+          twoFactorEnabled: user.twoFactorEnabled,
+          isActive: user.isActive,
+          lastLoginAt: user.lastLoginAt,
+        },
+        expiresAt,
+      };
+    },
+
     async logout() {
       await delay(40);
-      globalForAuth.__feathersMockSession = null;
+      clearStoredMockSession();
     },
 
     async me() {
       await delay(30);
-      const session = globalForAuth.__feathersMockSession;
+      const session = getStoredMockSession();
       if (!session) return null;
-      if (new Date(session.expiresAt).getTime() <= Date.now()) {
-        globalForAuth.__feathersMockSession = null;
-        return null;
-      }
       const store = getMockStore();
       const user = store.users.find((u) => u.id === session.userId);
       if (!user || !user.isActive) return null;

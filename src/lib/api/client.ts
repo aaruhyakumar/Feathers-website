@@ -55,6 +55,7 @@ export interface ShellStatusResponse {
 export interface AdminApiClient {
   auth: {
     login: (input: LoginFormInput) => Promise<AuthSessionResponse>;
+    loginAsDemoRole?: (role: User["role"]) => Promise<AuthSessionResponse>;
     logout: () => Promise<void>;
     me: () => Promise<AuthSessionResponse | null>;
     forgotPassword: (email: string) => Promise<{ message: string }>;

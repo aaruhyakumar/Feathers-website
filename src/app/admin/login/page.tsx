@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowRight, KeyRound, Lock, ShieldCheck } from "lucide-react";
-import { getAdminApiClient } from "@/lib/api/client";
+import { ADMIN_API_MODE, getAdminApiClient } from "@/lib/api/client";
 import { LoginFormSchema, type LoginFormInput } from "@/lib/api/types";
 import { useAdminAuth } from "@/components/admin/AdminProviders";
 import { Button } from "@/components/ui/button";
@@ -259,16 +259,36 @@ export default function AdminLoginPage() {
           {/* Role Email Hints (no secrets stored in client bundle) */}
           <div className="mt-6 pt-5 border-t border-[var(--admin-border)]">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--admin-muted)] mb-2.5">
-              Select Role Account Email
+              {ADMIN_API_MODE === "mock"
+                ? "Static Preview · One-Click Demo Sign In"
+                : "Select Role Account Email"}
             </div>
             <div className="grid grid-cols-4 gap-2">
               {(["owner", "manager", "staff", "viewer"] as const).map((r) => (
                 <Button
                   key={r}
                   type="button"
-                  variant="outline"
+                  variant={ADMIN_API_MODE === "mock" ? "accent" : "outline"}
                   size="sm"
-                  onClick={() => fillRoleEmail(r)}
+                  disabled={isSubmitting}
+                  onClick={async () => {
+                    if (ADMIN_API_MODE === "mock" && api.auth.loginAsDemoRole) {
+                      setServerError(null);
+                      try {
+                        await api.auth.loginAsDemoRole(r);
+                        await refetchSession();
+                        const safeNext =
+                          nextPath === "/admin" || nextPath.startsWith("/admin/")
+                            ? nextPath
+                            : "/admin";
+                        router.push(safeNext);
+                      } catch (err) {
+                        setServerError((err as Error).message);
+                      }
+                    } else {
+                      fillRoleEmail(r);
+                    }
+                  }}
                   className="capitalize"
                 >
                   {r}

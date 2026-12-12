@@ -2,9 +2,57 @@ import { ROLE_PERMISSIONS, type RolePermissionSet } from "@/config/admin";
 import type { PaginatedQuery, PaginatedResult, Product, User } from "../types";
 import { getMockStore, type MockStore } from "./seed";
 
+const MOCK_SESSION_KEY = "feathers_mock_session";
+
 export const globalForAuth = globalThis as unknown as {
   __feathersMockSession?: { userId: string; expiresAt: string } | null;
 };
+
+export function getStoredMockSession(): { userId: string; expiresAt: string } | null {
+  let session = globalForAuth.__feathersMockSession ?? null;
+  if (!session && typeof window !== "undefined") {
+    try {
+      const raw = window.sessionStorage.getItem(MOCK_SESSION_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { userId?: string; expiresAt?: string };
+        if (parsed?.userId && parsed?.expiresAt) {
+          session = { userId: parsed.userId, expiresAt: parsed.expiresAt };
+          globalForAuth.__feathersMockSession = session;
+        }
+      }
+    } catch {
+      // Ignore storage read errors in restricted browsers
+    }
+  }
+  if (!session) return null;
+  if (new Date(session.expiresAt).getTime() <= Date.now()) {
+    clearStoredMockSession();
+    return null;
+  }
+  return session;
+}
+
+export function setStoredMockSession(session: { userId: string; expiresAt: string }): void {
+  globalForAuth.__feathersMockSession = session;
+  if (typeof window !== "undefined") {
+    try {
+      window.sessionStorage.setItem(MOCK_SESSION_KEY, JSON.stringify(session));
+    } catch {
+      // Ignore storage write errors
+    }
+  }
+}
+
+export function clearStoredMockSession(): void {
+  globalForAuth.__feathersMockSession = null;
+  if (typeof window !== "undefined") {
+    try {
+      window.sessionStorage.removeItem(MOCK_SESSION_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+}
 
 export function delay(ms = 45) {
   return new Promise<void>((r) => setTimeout(r, ms));
@@ -47,12 +95,8 @@ export function getActiveActor(store: MockStore): User | null {
     const serverActor = getter();
     return serverActor && serverActor.isActive ? serverActor : null;
   }
-  const session = globalForAuth.__feathersMockSession;
+  const session = getStoredMockSession();
   if (!session) return null;
-  if (new Date(session.expiresAt).getTime() <= Date.now()) {
-    globalForAuth.__feathersMockSession = null;
-    return null;
-  }
   const found = store.users.find((u) => u.id === session.userId);
   return found && found.isActive ? found : null;
 }
